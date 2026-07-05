@@ -1,0 +1,6 @@
+{
+  "name": "App Library",
+  "description": "A centralized app directory categorized into Super Apps, Simple Apps, and Useful Links, featuring secure real-time sync and an admin user management system.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

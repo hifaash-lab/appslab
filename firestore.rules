@@ -1,0 +1,110 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper to extract lowercased email key safely
+    function getEmailKey() {
+      return (request.auth != null && 'email' in request.auth.token && request.auth.token.email != null)
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    // Check if the user is authenticated and has the 'admin' role safely
+    function isAdmin() {
+      return request.auth != null && 
+        'email' in request.auth.token && 
+        request.auth.token.email.lower() == 'ihifaash@gmail.com';
+    }
+
+    // Helper to check if user has a role safely
+    function hasRole(role) {
+      return request.auth != null && 
+        'email' in request.auth.token &&
+        exists(/databases/$(database)/documents/users/$(request.auth.token.email.lower())) && 
+        get(/databases/$(database)/documents/users/$(request.auth.token.email.lower())).data.role == role;
+    }
+
+    // Check if the user is authenticated and has either 'admin' or 'developer' role safely
+    function isDeveloper() {
+      return isAdmin() || hasRole('developer');
+    }
+
+    // Apps collection:
+    // - Public read access so anyone visiting the directory can see the apps.
+    // - Write access restricted to Admin or Developer.
+    match /apps/{appId} {
+      allow read: if true;
+      allow write: if isDeveloper();
+      
+      // Reviews subcollection
+      match /reviews/{reviewId} {
+        allow read: if true;
+        allow write: if request.auth != null;
+      }
+    }
+
+    // Activity logs collection:
+    // - Only Admins and Developers can read/write activity logs.
+    match /activity_logs/{logId} {
+      allow read, write: if isDeveloper();
+    }
+
+    // Users collection:
+    // - Read access allowed if the user is an Admin, or if they are reading their own document.
+    // - Create access allowed for self-registration, or if the creator is an Admin.
+    // - Update access allowed for Admins or self-updates (where role remains unchanged).
+    // - Delete access allowed only for Admins.
+    match /users/{userId} {
+      allow read: if request.auth != null && getEmailKey() != '' && (getEmailKey() == userId || isDeveloper());
+      allow create: if request.auth != null && getEmailKey() != '' && (
+        (getEmailKey() == userId && (
+          (getEmailKey() == 'ihifaash@gmail.com' && request.resource.data.role == 'admin') ||
+          (getEmailKey() != 'ihifaash@gmail.com' && (request.resource.data.role == 'staff' || request.resource.data.role == 'developer'))
+        )) ||
+        isAdmin()
+      );
+      allow update: if request.auth != null && (
+        isAdmin() ||
+        (getEmailKey() != '' && getEmailKey() == userId && request.resource.data.role == resource.data.role)
+      );
+      allow delete: if request.auth != null && isAdmin();
+    }
+
+    // Tags collection:
+    // - Public read.
+    // - Admin and Developer write.
+    match /tags/{tagId} {
+      allow read: if true;
+      allow write: if isDeveloper();
+    }
+
+    // Settings collection:
+    // - Public read.
+    // - Admin and Developer write.
+    match /settings/{settingId} {
+      allow read: if true;
+      allow write: if isDeveloper();
+    }
+
+    // Suggestions collection:
+    // - Anyone can write (anonymous comments / suggestions).
+    // - Only Admins can read or delete.
+    match /suggestions/{suggestionId} {
+      allow create: if true;
+      allow read, delete: if request.auth != null && (
+        request.auth.token.email.lower() == 'ihifaash@gmail.com' ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.token.email.lower())) && 
+         get(/databases/$(database)/documents/users/$(request.auth.token.email.lower())).data.role == 'admin')
+      );
+      allow update: if false;
+    }
+
+    // Usernames collection (public mapping of lowercase username -> email):
+    // - Public read to resolve username to email on login.
+    // - Authenticated write to update or delete username maps.
+    match /usernames/{username} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+  }
+}
